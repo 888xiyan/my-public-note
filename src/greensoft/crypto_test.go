@@ -123,3 +123,79 @@ func TestDedupMarkdown(t *testing.T) {
 		t.Fatalf("got:\n%q\nwant:\n%q", string(out), want)
 	}
 }
+
+func TestArmorRoundTrip(t *testing.T) {
+	pass := "correct-horse-battery-staple"
+	plain := []byte("# Notes\n- armor test\n")
+
+	blob, err := Encrypt(plain, pass)
+	if err != nil {
+		t.Fatalf("Encrypt failed: %v", err)
+	}
+	armored := ArmorEncode(blob)
+	decoded, err := ArmorDecode(armored)
+	if err != nil {
+		t.Fatalf("ArmorDecode failed: %v", err)
+	}
+	if !bytes.Equal(decoded, blob) {
+		t.Fatal("armor round trip changed ciphertext bytes")
+	}
+	got, err := Decrypt(decoded, pass)
+	if err != nil {
+		t.Fatalf("Decrypt after armor failed: %v", err)
+	}
+	if !bytes.Equal(got, plain) {
+		t.Fatalf("plaintext mismatch: got %q, want %q", got, plain)
+	}
+	// Old binary .enc still decodes through the same helper untouched.
+	raw, err := DecodeMaybeArmor("notes.md.enc", blob)
+	if err != nil || !bytes.Equal(raw, blob) {
+		t.Fatalf("DecodeMaybeArmor(.enc) = %v, %v", raw, err)
+	}
+}
+
+func TestArmorLockUnlock(t *testing.T) {
+	tmp := t.TempDir()
+	ws := filepath.Join(tmp, "workspace")
+	vault := filepath.Join(tmp, "vault")
+	pass := "my-secret-pass"
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "notes.md"), []byte("memo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := LockDirArmor(ws, vault, pass, false, nil)
+	if err != nil {
+		t.Fatalf("LockDirArmor: %v", err)
+	}
+	if st.Encrypted != 1 {
+		t.Fatalf("unexpected armor lock stats: %+v", st)
+	}
+	if _, err := os.Stat(filepath.Join(vault, "notes.md.enc.b64")); err != nil {
+		t.Fatalf("expected notes.md.enc.b64: %v", err)
+	}
+	// Second lock must skip (incremental across armor container).
+	st2, err := LockDirArmor(ws, vault, pass, false, nil)
+	if err != nil {
+		t.Fatalf("second LockDirArmor: %v", err)
+	}
+	if st2.Skipped != 1 || st2.Encrypted != 0 {
+		t.Fatalf("expected skip on second armor lock: %+v", st2)
+	}
+	ws2 := filepath.Join(tmp, "workspace2")
+	ust, err := UnlockDir(vault, ws2, pass, nil)
+	if err != nil {
+		t.Fatalf("UnlockDir armor: %v", err)
+	}
+	if ust.Decrypted != 1 {
+		t.Fatalf("unexpected unlock stats: %+v", ust)
+	}
+	got, err := os.ReadFile(filepath.Join(ws2, "notes.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "memo\n" {
+		t.Fatalf("unexpected notes content: %q", got)
+	}
+}

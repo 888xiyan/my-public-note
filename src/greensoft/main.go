@@ -56,9 +56,9 @@ Usage:
   hub <command> [flags]
 
 Commands:
-  lock      Incrementally encrypt workspace/ into vault/ (skips unchanged files)
-  unlock    Decrypt vault/*.enc into workspace/
-  cat       Decrypt a single .enc file directly to stdout (no disk trace)
+  lock      Incrementally encrypt workspace/ into vault/ (skips unchanged files; -armor writes .enc.b64 text)
+  unlock    Decrypt vault/*.enc and *.enc.b64 into workspace/
+  cat       Decrypt a single .enc/.enc.b64 file directly to stdout (no disk trace)
   enc       Encrypt a single file
   dec       Decrypt a single file
   dedup     Deduplicate markdown task/note lines or detect duplicate vault files
@@ -82,6 +82,7 @@ func cmdLock(args []string) error {
 	src := fs.String("src", "workspace", "plaintext source directory")
 	vault := fs.String("vault", "vault", "encrypted vault directory")
 	clean := fs.Bool("clean", false, "remove plaintext files from workspace after locking")
+	armor := fs.Bool("armor", false, "write base64-armored .enc.b64 text files instead of binary .enc")
 	keyFile, keyStdin := addKeyFlags(fs)
 	_ = fs.Parse(args)
 
@@ -89,7 +90,12 @@ func cmdLock(args []string) error {
 	if err != nil {
 		return err
 	}
-	stats, err := LockDir(*src, *vault, pass, *clean, os.Stdout)
+	var stats LockStats
+	if *armor {
+		stats, err = LockDirArmor(*src, *vault, pass, *clean, os.Stdout)
+	} else {
+		stats, err = LockDir(*src, *vault, pass, *clean, os.Stdout)
+	}
 	if err != nil {
 		return err
 	}
@@ -141,7 +147,11 @@ func cmdCat(args []string) error {
 	if err != nil {
 		return err
 	}
-	blob, err := os.ReadFile(fs.Arg(0))
+	raw, err := os.ReadFile(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	blob, err := DecodeMaybeArmor(fs.Arg(0), raw)
 	if err != nil {
 		return err
 	}
@@ -156,7 +166,8 @@ func cmdCat(args []string) error {
 func cmdEnc(args []string) error {
 	fs := flag.NewFlagSet("enc", flag.ExitOnError)
 	in := fs.String("in", "", "input plaintext file")
-	out := fs.String("out", "", "output .enc file (default: <in>.enc)")
+	out := fs.String("out", "", "output .enc file (default: <in>.enc, or <in>.enc.b64 with -armor)")
+	armor := fs.Bool("armor", false, "write base64-armored .enc.b64 text instead of binary .enc")
 	keyFile, keyStdin := addKeyFlags(fs)
 	_ = fs.Parse(args)
 
@@ -165,7 +176,7 @@ func cmdEnc(args []string) error {
 	}
 	outPath := *out
 	if outPath == "" {
-		outPath = *in + encExt
+		outPath = *in + vaultExt(*armor)
 	}
 	pass, err := ResolvePassphrase(*keyFile, *keyStdin)
 	if err != nil {
@@ -178,6 +189,9 @@ func cmdEnc(args []string) error {
 	blob, err := Encrypt(plain, pass)
 	if err != nil {
 		return err
+	}
+	if *armor {
+		blob = ArmorEncode(blob)
 	}
 	return os.WriteFile(outPath, blob, 0o644)
 }
@@ -196,7 +210,11 @@ func cmdDec(args []string) error {
 	if err != nil {
 		return err
 	}
-	blob, err := os.ReadFile(*in)
+	raw, err := os.ReadFile(*in)
+	if err != nil {
+		return err
+	}
+	blob, err := DecodeMaybeArmor(*in, raw)
 	if err != nil {
 		return err
 	}

@@ -215,8 +215,8 @@
   <div class="main">
     <aside>
       <div id="dropzone" class="dropzone">
-        拖放本地 <b>.enc</b> 文件到这里<br />或点击选择文件
-        <input id="fileInput" type="file" multiple accept=".enc" style="display:none;" />
+        拖放本地 <b>.enc / .enc.b64</b> 文件到这里<br />或点击选择文件
+        <input id="fileInput" type="file" multiple accept=".enc,.b64" style="display:none;" />
       </div>
       <div style="display:flex; gap:6px;">
         <button id="newNoteBtn" type="button" style="flex:1;">+ 新建便签</button>
@@ -494,11 +494,24 @@
     }
 
     // ====== File Load / New / Dedup / Download ======
+    // Armor container: .enc.b64 is base64 text wrapping the same HUB1 bytes.
+    function unwrapArmor(filename, bytes) {
+      if (filename.endsWith(".enc.b64")) {
+        return base64ToBytes(new TextDecoder().decode(bytes));
+      }
+      return bytes;
+    }
+    function stripVaultExt(filename) {
+      if (filename.endsWith(".enc.b64")) return filename.slice(0, -8);
+      if (filename.endsWith(".enc")) return filename.slice(0, -4);
+      return filename;
+    }
     async function loadEncryptedFile(filename, arrayBuffer, ghSha = null) {
       const pass = $("passphrase").value;
-      const plainBytes = await decryptHUB1(new Uint8Array(arrayBuffer), pass);
+      const cipherBytes = unwrapArmor(filename, new Uint8Array(arrayBuffer));
+      const plainBytes = await decryptHUB1(cipherBytes, pass);
       const text = new TextDecoder().decode(plainBytes);
-      const cleanName = filename.endsWith(".enc") ? filename.slice(0, -4) : filename;
+      const cleanName = stripVaultExt(filename);
       const hash = await sha256Hex(plainBytes);
       notes.set(cleanName, { name: cleanName, content: text, lastHash: hash, dirty: false, ghSha });
       selectNote(cleanName);
@@ -623,7 +636,15 @@
         const res = await fetch(url, { headers });
         if (!res.ok) throw new Error(`GitHub API ${res.status}: ${await res.text()}`);
         const items = await res.json();
-        const encFiles = items.filter((it) => it.type === "file" && it.name.endsWith(".enc"));
+        const byNote = new Map();
+        for (const it of items) {
+          if (it.type !== "file") continue;
+          if (!it.name.endsWith(".enc") && !it.name.endsWith(".enc.b64")) continue;
+          const key = stripVaultExt(it.name);
+          const prev = byNote.get(key);
+          if (!prev || (it.name.endsWith(".enc.b64") && !prev.name.endsWith(".enc.b64"))) byNote.set(key, it);
+        }
+        const encFiles = Array.from(byNote.values());
 
         const total = encFiles.length;
         const loadedNames = [];
