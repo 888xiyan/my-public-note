@@ -124,5 +124,5 @@ Summary: encrypted=1 (new=0, changed=1), skipped=2
 
 - `hub lock -armor`：写 `.enc.b64`；增量跳过逻辑不变，切换容器时也会对照旧容器判断未改动。
 - `hub unlock` / `hub cat` / `hub dec` / 网页版：同时认 `.enc` 与 `.enc.b64`；同名两容器并存时 armor 优先。
-- Agent 协作流程：agent 改明文 → 加密 → base64 → 提 PR 改 `.enc.b64` → 仓库主人本地
-  `hub cat env/<name>.md.enc.b64` 解密核对 → Merge。无需 SSH、无需 PAT、无需本地手动 push。
+- **临时传输与自动剥壳**：`.enc.b64` 仅作 PR 传输阶段的临时文本壳；PR 合并到 `main` 后，GitHub Actions（`.github/workflows/unarmor.yml`）会自动将其解码回 `.enc` 并删除 `.enc.b64`，`main` 分支长期只保留二进制 `.enc`（无需主口令）。
+- Agent 协作流程：agent 读取 `env/<name>.enc` → 改明文 → 加密 → base64 → 提 PR 写 `.enc.b64` → 仓库主人本地 `hub cat env/<name>.enc.b64` 解密核对 → Merge → Actions 自动剥壳清理。无需 SSH、无需 PAT、无需本地手动 push。

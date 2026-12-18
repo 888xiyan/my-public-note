@@ -1,0 +1,43 @@
+name: Unwrap .enc.b64 to .enc
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'env/**/*.enc.b64'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unarmor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Decode .enc.b64 to .enc and remove temporary .b64 files
+        run: |
+          shopt -s globstar nullglob
+          changed=0
+          for f in env/**/*.enc.b64; do
+            target="${f%.b64}"
+            tr -d '[:space:]' < "$f" | base64 -d > "$target"
+            git rm -f "$f"
+            changed=1
+          done
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+        id: unwrap
+
+      - name: Commit and push unwrapped .enc files
+        if: steps.unwrap.outputs.changed == '1'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add env/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: unwrap .enc.b64 to .enc [skip ci]"
+            git push
+          fi
