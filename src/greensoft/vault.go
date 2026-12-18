@@ -41,9 +41,19 @@ func formatProgressBar(current, total, width int) string {
 		pct, current, total)
 }
 
-// LockDir incrementally encrypts files from srcDir into vaultDir.
-// Unchanged files (matching decrypted SHA-256) are skipped to keep old salt/nonce and avoid noisy git diffs.
+// LockDir incrementally encrypts files from srcDir into vaultDir as binary .enc files.
 func LockDir(srcDir, vaultDir, passphrase string, cleanSrc bool, progressOut io.Writer) (LockStats, error) {
+	return lockDir(srcDir, vaultDir, passphrase, cleanSrc, false, progressOut)
+}
+
+// LockDirArmor is LockDir but writes base64-armored .enc.b64 text files.
+func LockDirArmor(srcDir, vaultDir, passphrase string, cleanSrc bool, progressOut io.Writer) (LockStats, error) {
+	return lockDir(srcDir, vaultDir, passphrase, cleanSrc, true, progressOut)
+}
+
+// lockDir incrementally encrypts files from srcDir into vaultDir.
+// Unchanged files (matching decrypted SHA-256) are skipped to keep old salt/nonce and avoid noisy git diffs.
+func lockDir(srcDir, vaultDir, passphrase string, cleanSrc, armor bool, progressOut io.Writer) (LockStats, error) {
 	var stats LockStats
 
 	if _, err := os.Stat(srcDir); err != nil {
@@ -86,15 +96,27 @@ func LockDir(srcDir, vaultDir, passphrase string, cleanSrc bool, progressOut io.
 			return stats, fmt.Errorf("read %s: %w", rel, err)
 		}
 
-		targetPath := filepath.Join(vaultDir, rel+encExt)
+		ext := vaultExt(armor)
+		targetPath := filepath.Join(vaultDir, rel+ext)
 		if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
 			return stats, err
 		}
 
 		bar := formatProgressBar(i+1, total, 20)
-		existingBlob, readErr := os.ReadFile(targetPath)
+		existingRaw, readErr := os.ReadFile(targetPath)
+		if readErr != nil {
+			// Fall back to the other container so switching modes stays incremental.
+			altPath := filepath.Join(vaultDir, rel+vaultExt(!armor))
+			if altRaw, altErr := os.ReadFile(altPath); altErr == nil {
+				if blob, decErr := DecodeMaybeArmor(altPath, altRaw); decErr == nil {
+					existingRaw, readErr = blob, nil
+				}
+			}
+		} else if blob, decErr := DecodeMaybeArmor(targetPath, existingRaw); decErr == nil {
+			existingRaw = blob
+		}
 		if readErr == nil {
-			if oldPlain, decErr := Decrypt(existingBlob, passphrase); decErr == nil {
+			if oldPlain, decErr := Decrypt(existingRaw, passphrase); decErr == nil {
 				if ContentHash(oldPlain) == ContentHash(plain) {
 					stats.Skipped++
 					stats.SkippedFiles = append(stats.SkippedFiles, rel)
@@ -110,7 +132,11 @@ func LockDir(srcDir, vaultDir, passphrase string, cleanSrc bool, progressOut io.
 		if err != nil {
 			return stats, fmt.Errorf("encrypt %s: %w", rel, err)
 		}
-		if err := os.WriteFile(targetPath, blob, 0o644); err != nil {
+		outBlob := blob
+		if armor {
+			outBlob = ArmorEncode(blob)
+		}
+		if err := os.WriteFile(targetPath, outBlob, 0o644); err != nil {
 			return stats, fmt.Errorf("write %s: %w", targetPath, err)
 		}
 
@@ -118,12 +144,12 @@ func LockDir(srcDir, vaultDir, passphrase string, cleanSrc bool, progressOut io.
 		if readErr != nil {
 			stats.NewFiles = append(stats.NewFiles, rel)
 			if progressOut != nil {
-				fmt.Fprintf(progressOut, "%s ENCRYPT (new)    : %s -> %s\n", bar, rel, rel+encExt)
+				fmt.Fprintf(progressOut, "%s ENCRYPT (new)    : %s -> %s\n", bar, rel, rel+ext)
 			}
 		} else {
 			stats.ModifiedFiles = append(stats.ModifiedFiles, rel)
 			if progressOut != nil {
-				fmt.Fprintf(progressOut, "%s ENCRYPT (changed): %s -> %s\n", bar, rel, rel+encExt)
+				fmt.Fprintf(progressOut, "%s ENCRYPT (changed): %s -> %s\n", bar, rel, rel+ext)
 			}
 		}
 	}
@@ -136,7 +162,8 @@ func LockDir(srcDir, vaultDir, passphrase string, cleanSrc bool, progressOut io.
 	return stats, nil
 }
 
-// UnlockDir decrypts all .enc files from vaultDir into dstDir.
+// UnlockDir decrypts all .enc and .enc.b64 files from vaultDir into dstDir.
+// When both containers exist for the same note, the armored one wins.
 func UnlockDir(vaultDir, dstDir, passphrase string, progressOut io.Writer) (UnlockStats, error) {
 	var stats UnlockStats
 
@@ -147,7 +174,7 @@ func UnlockDir(vaultDir, dstDir, passphrase string, progressOut io.Writer) (Unlo
 		return stats, fmt.Errorf("create dst dir: %w", err)
 	}
 
-	var encFiles []string
+	byOut := make(map[string]string)
 	err := filepath.WalkDir(vaultDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -158,13 +185,25 @@ func UnlockDir(vaultDir, dstDir, passphrase string, progressOut io.Writer) (Unlo
 			}
 			return nil
 		}
-		if strings.HasSuffix(d.Name(), encExt) {
-			encFiles = append(encFiles, path)
+		rel, relErr := filepath.Rel(vaultDir, path)
+		if relErr != nil {
+			return relErr
+		}
+		outRel, ok := stripVaultExt(rel)
+		if !ok {
+			return nil
+		}
+		if existing, seen := byOut[outRel]; !seen || strings.HasSuffix(path, armorExt) && !strings.HasSuffix(existing, armorExt) {
+			byOut[outRel] = path
 		}
 		return nil
 	})
 	if err != nil {
 		return stats, err
+	}
+	encFiles := make([]string, 0, len(byOut))
+	for _, path := range byOut {
+		encFiles = append(encFiles, path)
 	}
 
 	total := len(encFiles)
@@ -174,9 +213,13 @@ func UnlockDir(vaultDir, dstDir, passphrase string, progressOut io.Writer) (Unlo
 			return stats, err
 		}
 
-		blob, err := os.ReadFile(path)
+		raw, err := os.ReadFile(path)
 		if err != nil {
 			return stats, fmt.Errorf("read %s: %w", rel, err)
+		}
+		blob, err := DecodeMaybeArmor(path, raw)
+		if err != nil {
+			return stats, fmt.Errorf("decode %s: %w", rel, err)
 		}
 
 		plain, err := Decrypt(blob, passphrase)
@@ -184,7 +227,7 @@ func UnlockDir(vaultDir, dstDir, passphrase string, progressOut io.Writer) (Unlo
 			return stats, fmt.Errorf("decrypt %s: %w", rel, err)
 		}
 
-		outRel := strings.TrimSuffix(rel, encExt)
+		outRel, _ := stripVaultExt(rel)
 		outPath := filepath.Join(dstDir, outRel)
 		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 			return stats, err
@@ -233,7 +276,7 @@ func DedupMarkdown(input []byte) ([]byte, int) {
 	return []byte(result), removed
 }
 
-// FindDuplicateVaultFiles decrypts all .enc files in vaultDir and groups identical files by SHA-256.
+// FindDuplicateVaultFiles decrypts all .enc/.enc.b64 files in vaultDir and groups identical files by SHA-256.
 func FindDuplicateVaultFiles(vaultDir, passphrase string) ([][]string, error) {
 	byHash := make(map[[32]byte][]string)
 
@@ -241,12 +284,19 @@ func FindDuplicateVaultFiles(vaultDir, passphrase string) ([][]string, error) {
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), encExt) {
+		if d.IsDir() {
 			return nil
 		}
-		blob, err := os.ReadFile(path)
+		if _, ok := stripVaultExt(d.Name()); !ok {
+			return nil
+		}
+		raw, err := os.ReadFile(path)
 		if err != nil {
 			return err
+		}
+		blob, err := DecodeMaybeArmor(path, raw)
+		if err != nil {
+			return fmt.Errorf("decode %s: %w", path, err)
 		}
 		plain, err := Decrypt(blob, passphrase)
 		if err != nil {

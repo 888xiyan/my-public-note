@@ -113,3 +113,16 @@ Summary: encrypted=1 (new=0, changed=1), skipped=2
 1. **日常流程**：`git pull` → `hub unlock` → 编辑文档 → `hub lock` → `git add env/ && git commit -m "sync" && git push`。
 2. **严禁提交明文**：由于是公共仓库，一旦将明文或密钥推上 Git 历史将无法彻底抹除。务必确保 `workspace/` 与 `*.key` 留在 `.gitignore` 中，提交前可用 `git status` 确认只包含 `.enc` 文件。
 3. **公共电脑注意**：在他人电脑使用后，命令行加 `-clean` 清理 `workspace/`，网页版用完直接关闭标签页（口令与 PAT 仅保存在页面内存中）。
+
+---
+
+## Base64 Armor 容器（`.enc.b64`）
+
+密文字节不变，只换容器：`.enc.b64` 是原 `HUB1` 二进制字节的 base64 文本（76 列折行）。
+加密格式零改动，体积约 +33%。好处是密文变成 UTF-8 文本文件，可以走只接受文本的通道
+（例如 agent 通过 GitHub 连接器开分支提 PR），git diff 也能看到行数变化。
+
+- `hub lock -armor`：写 `.enc.b64`；增量跳过逻辑不变，切换容器时也会对照旧容器判断未改动。
+- `hub unlock` / `hub cat` / `hub dec` / 网页版：同时认 `.enc` 与 `.enc.b64`；同名两容器并存时 armor 优先。
+- Agent 协作流程：agent 改明文 → 加密 → base64 → 提 PR 改 `.enc.b64` → 仓库主人本地
+  `hub cat env/<name>.md.enc.b64` 解密核对 → Merge。无需 SSH、无需 PAT、无需本地手动 push。
