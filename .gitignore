@@ -1,0 +1,13 @@
+# Local plaintext workspace (never commit plaintext notes)
+workspace/
+
+# Master key files
+*.key
+
+# Compiled CLI binaries
+dist/
+src/greensoft/hub
+src/greensoft/hub.exe
+
+# OS / Editor
+.DS_Store

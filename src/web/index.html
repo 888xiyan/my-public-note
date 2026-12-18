@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Personal Hub - 零知识加密任务板与便签</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #0b1220;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input, button, textarea, select {
+      font: inherit;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+    }
+    input:focus, textarea:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+    button {
+      cursor: pointer;
+      background: var(--panel);
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); color: #082f49; font-weight: 600; border-color: var(--accent); }
+    button.primary:hover { background: var(--accent-hover); }
+    button.ok { background: rgba(34, 197, 94, 0.15); border-color: var(--ok); color: #86efac; }
+    button.warn { background: rgba(245, 158, 11, 0.15); border-color: var(--warn); color: #fcd34d; }
+
+    .gh-bar {
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      font-size: 13px;
+    }
+    .gh-bar input { padding: 5px 8px; font-size: 13px; }
+    .main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      min-height: 0;
+    }
+    @media (max-width: 768px) {
+      .main { grid-template-columns: 1fr; }
+    }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .dropzone {
+      border: 1.5px dashed var(--border);
+      border-radius: 8px;
+      padding: 14px 10px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .dropzone.drag { border-color: var(--accent); color: var(--accent); background: rgba(56, 189, 248, 0.08); }
+    .file-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+    .file-item {
+      padding: 8px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      border: 1px solid transparent;
+    }
+    .file-item:hover { background: var(--panel-2); }
+    .file-item.active { background: rgba(56, 189, 248, 0.12); border-color: rgba(56, 189, 248, 0.4); color: var(--accent); }
+    .dirty-dot { color: var(--warn); font-weight: bold; }
+
+    .workspace {
+      display: flex;
+      flex-direction: column;
+      padding: 16px 20px;
+      gap: 12px;
+      min-width: 0;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .tabs { display: flex; gap: 6px; }
+    .tabs button.active { background: var(--accent); color: #082f49; border-color: var(--accent); font-weight: 600; }
+    .editor-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 380px;
+    }
+    textarea#editor {
+      flex: 1;
+      width: 100%;
+      min-height: 380px;
+      resize: vertical;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 14px;
+      line-height: 1.6;
+      padding: 14px;
+    }
+    .board-preview {
+      flex: 1;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 16px 20px;
+      overflow-y: auto;
+      line-height: 1.6;
+    }
+    .board-preview h1, .board-preview h2, .board-preview h3 {
+      margin: 14px 0 8px;
+      color: var(--accent);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 4px;
+    }
+    .board-preview hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
+    .task-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 4px 6px;
+      border-radius: 4px;
+    }
+    .task-row:hover { background: rgba(255, 255, 255, 0.03); }
+    .task-row input[type="checkbox"] { margin-top: 4px; cursor: pointer; }
+    .task-done { text-decoration: line-through; color: var(--muted); }
+    .status {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 6px 20px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      🔐 Personal Hub
+      <span class="badge">HUB1 · PBKDF2(600k) + AES-256-GCM</span>
+    </div>
+    <div class="controls">
+      <input id="passphrase" type="password" placeholder="输入主口令 (仅存内存)" style="width: 220px;" />
+      <button id="togglePassBtn" type="button" title="显示/隐藏口令">👁️</button>
+    </div>
+  </header>
+
+  <div class="gh-bar">
+    <span>GitHub 同步 (可选):</span>
+    <input id="ghRepo" type="text" placeholder="owner/repo" style="width: 160px;" />
+    <input id="ghBranch" type="text" value="main" placeholder="branch" style="width: 80px;" />
+    <input id="ghPath" type="text" value="vault" placeholder="vault目录" style="width: 90px;" />
+    <input id="ghToken" type="password" placeholder="Fine-grained PAT (仅推送需要)" style="width: 210px;" />
+    <button id="ghLoadBtn" type="button">☁️ 从 GitHub 拉取并解密</button>
+    <button id="ghPushBtn" type="button" class="ok">⬆️ 增量加密推送到 GitHub</button>
+  </div>
+
+  <div class="main">
+    <aside>
+      <div id="dropzone" class="dropzone">
+        拖放本地 <b>.enc</b> 文件到这里<br />或点击选择文件
+        <input id="fileInput" type="file" multiple accept=".enc" style="display:none;" />
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button id="newNoteBtn" type="button" style="flex:1;">+ 新建便签</button>
+      </div>
+      <ul id="fileList" class="file-list"></ul>
+    </aside>
+
+    <section class="workspace">
+      <div class="toolbar">
+        <div class="tabs">
+          <button id="tabBoard" type="button" class="active">📋 任务看板</button>
+          <button id="tabEdit" type="button">✏️ 原文编辑</button>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          <button id="dedupBtn" type="button" class="warn">🧹 去重当前文档</button>
+          <button id="downloadEncBtn" type="button" class="primary">💾 加密下载 .enc</button>
+        </div>
+      </div>
+
+      <div class="editor-area">
+        <div id="boardView" class="board-preview"></div>
+        <textarea id="editor" style="display:none;" placeholder="选择左侧文档，或点击“+ 新建便签”开始..."></textarea>
+      </div>
+    </section>
+  </div>
+
+  <div class="status">
+    <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:0;">
+      <progress id="progressBar" value="0" max="100" style="width:140px; height:10px; display:none;"></progress>
+      <span id="statusMsg">就绪：所有加解密均在本地浏览器 Web Crypto API 中完成。</span>
+    </div>
+    <span>兼容 Go CLI (HUB1 格式)</span>
+  </div>
+
+  <script>
+    // ====== HUB1 Crypto Format (100% compatible with Go greensoft CLI) ======
+    // Layout: [4B "HUB1"] [16B Salt] [12B Nonce] [AES-256-GCM Ciphertext + 16B Tag]
+    const MAGIC = new TextEncoder().encode("HUB1");
+    const SALT_LEN = 16;
+    const NONCE_LEN = 12;
+    const HEADER_LEN = 4 + SALT_LEN + NONCE_LEN;
+    const PBKDF2_ITER = 600000;
+
+    async function deriveKey(passphrase, salt) {
+      const enc = new TextEncoder();
+      const baseKey = await crypto.subtle.importKey(
+        "raw",
+        enc.encode(passphrase),
+        "PBKDF2",
+        false,
+        ["deriveKey"]
+      );
+      return crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt, iterations: PBKDF2_ITER, hash: "SHA-256" },
+        baseKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+      );
+    }
+
+    async function encryptHUB1(plaintextBytes, passphrase) {
+      if (!passphrase) throw new Error("请先输入主口令");
+      const salt = crypto.getRandomValues(new Uint8Array(SALT_LEN));
+      const nonce = crypto.getRandomValues(new Uint8Array(NONCE_LEN));
+      const key = await deriveKey(passphrase, salt);
+      const ct = new Uint8Array(
+        await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, key, plaintextBytes)
+      );
+      const out = new Uint8Array(HEADER_LEN + ct.length);
+      out.set(MAGIC, 0);
+      out.set(salt, 4);
+      out.set(nonce, 4 + SALT_LEN);
+      out.set(ct, HEADER_LEN);
+      return out;
+    }
+
+    async function decryptHUB1(blobBytes, passphrase) {
+      if (!passphrase) throw new Error("请先输入主口令");
+      if (blobBytes.length < HEADER_LEN + 16) throw new Error("文件格式无效或长度不足");
+      for (let i = 0; i < 4; i++) {
+        if (blobBytes[i] !== MAGIC[i]) throw new Error("不是有效的 HUB1 加密文件");
+      }
+      const salt = blobBytes.slice(4, 4 + SALT_LEN);
+      const nonce = blobBytes.slice(4 + SALT_LEN, HEADER_LEN);
+      const ct = blobBytes.slice(HEADER_LEN);
+      const key = await deriveKey(passphrase, salt);
+      try {
+        const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce }, key, ct);
+        return new Uint8Array(pt);
+      } catch {
+        throw new Error("解密失败：口令错误或密文已损坏");
+      }
+    }
+
+    async function sha256Hex(bytes) {
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+
+    // ====== Markdown Dedup (matches Go DedupMarkdown) ======
+    function dedupMarkdown(text) {
+      const hadTrailingNewline = text.endsWith("\n");
+      const lines = text.replace(/\r\n/g, "\n").split("\n");
+      const seen = new Set();
+      const out = [];
+      let removed = 0;
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed === "" || trimmed === "---" || trimmed.startsWith("#")) {
+          out.push(line);
+          continue;
+        }
+        if (seen.has(trimmed)) {
+          removed++;
+          continue;
+        }
+        seen.add(trimmed);
+        out.push(line);
+      }
+      let result = out.join("\n");
+      if (hadTrailingNewline && !result.endsWith("\n")) result += "\n";
+      return { text: result, removed };
+    }
+
+    // ====== State & UI ======
+    // notes: Map<name, { name, content, lastHash, ghSha }>
+    const notes = new Map();
+    let activeName = null;
+    let viewMode = "board"; // "board" | "edit"
+
+    const $ = (id) => document.getElementById(id);
+    const setStatus = (msg) => { $("statusMsg").textContent = msg; };
+    const setProgress = (current, total) => {
+      const bar = $("progressBar");
+      if (!total || current >= total) {
+        if (total && current === total) {
+          bar.value = 100;
+          setTimeout(() => { bar.style.display = "none"; }, 800);
+        } else {
+          bar.style.display = "none";
+        }
+        return;
+      }
+      bar.style.display = "inline-block";
+      bar.value = Math.round((current / total) * 100);
+    };
+
+    $("togglePassBtn").onclick = () => {
+      const el = $("passphrase");
+      el.type = el.type === "password" ? "text" : "password";
+    };
+
+    $("tabBoard").onclick = () => switchTab("board");
+    $("tabEdit").onclick = () => switchTab("edit");
+
+    function switchTab(mode) {
+      viewMode = mode;
+      $("tabBoard").classList.toggle("active", mode === "board");
+      $("tabEdit").classList.toggle("active", mode === "edit");
+      $("boardView").style.display = mode === "board" ? "block" : "none";
+      $("editor").style.display = mode === "edit" ? "block" : "none";
+      if (mode === "board") renderBoard();
+    }
+
+    function renderFileList() {
+      const list = $("fileList");
+      list.innerHTML = "";
+      for (const [name, note] of notes.entries()) {
+        const li = document.createElement("li");
+        li.className = "file-item" + (name === activeName ? " active" : "");
+        const dirty = note.dirty ? '<span class="dirty-dot">●</span>' : "";
+        li.innerHTML = `<span>${escapeHtml(name)}</span>${dirty}`;
+        li.onclick = () => selectNote(name);
+        list.appendChild(li);
+      }
+    }
+
+    function selectNote(name) {
+      activeName = name;
+      const note = notes.get(name);
+      $("editor").value = note ? note.content : "";
+      renderFileList();
+      renderBoard();
+    }
+
+    $("editor").addEventListener("input", async () => {
+      if (!activeName) return;
+      const note = notes.get(activeName);
+      note.content = $("editor").value;
+      const h = await sha256Hex(new TextEncoder().encode(note.content));
+      note.dirty = h !== note.lastHash;
+      renderFileList();
+    });
+
+    function renderBoard() {
+      const container = $("boardView");
+      if (!activeName || !notes.has(activeName)) {
+        container.innerHTML = `<p style="color:var(--muted)">暂无打开的文档。请拖入 .enc 文件、从 GitHub 拉取，或点击“+ 新建便签”。</p>`;
+        return;
+      }
+      const lines = notes.get(activeName).content.replace(/\r\n/g, "\n").split("\n");
+      container.innerHTML = "";
+
+      lines.forEach((line, idx) => {
+        const trimmed = line.trim();
+        if (trimmed === "---") {
+          container.appendChild(document.createElement("hr"));
+          return;
+        }
+        if (trimmed.startsWith("### ")) {
+          const h = document.createElement("h3");
+          h.textContent = trimmed.slice(4);
+          container.appendChild(h);
+          return;
+        }
+        if (trimmed.startsWith("## ")) {
+          const h = document.createElement("h2");
+          h.textContent = trimmed.slice(3);
+          container.appendChild(h);
+          return;
+        }
+        if (trimmed.startsWith("# ")) {
+          const h = document.createElement("h1");
+          h.textContent = trimmed.slice(2);
+          container.appendChild(h);
+          return;
+        }
+
+        const taskMatch = line.match(/^(\s*[-*]\s+)\[([ xX])\](\s+.*)$/);
+        if (taskMatch) {
+          const checked = taskMatch[2].toLowerCase() === "x";
+          const row = document.createElement("label");
+          row.className = "task-row";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = checked;
+          cb.onchange = async () => {
+            lines[idx] = `${taskMatch[1]}[${cb.checked ? "x" : " "}]${taskMatch[3]}`;
+            const note = notes.get(activeName);
+            note.content = lines.join("\n");
+            $("editor").value = note.content;
+            const h = await sha256Hex(new TextEncoder().encode(note.content));
+            note.dirty = h !== note.lastHash;
+            renderFileList();
+            renderBoard();
+          };
+          const span = document.createElement("span");
+          span.textContent = taskMatch[3].trim();
+          if (checked) span.className = "task-done";
+          row.appendChild(cb);
+          row.appendChild(span);
+          container.appendChild(row);
+          return;
+        }
+
+        if (trimmed === "") {
+          const spacer = document.createElement("div");
+          spacer.style.height = "8px";
+          container.appendChild(spacer);
+          return;
+        }
+
+        const p = document.createElement("div");
+        p.textContent = line;
+        container.appendChild(p);
+      });
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    // ====== File Load / New / Dedup / Download ======
+    async function loadEncryptedFile(filename, arrayBuffer, ghSha = null) {
+      const pass = $("passphrase").value;
+      const plainBytes = await decryptHUB1(new Uint8Array(arrayBuffer), pass);
+      const text = new TextDecoder().decode(plainBytes);
+      const cleanName = filename.endsWith(".enc") ? filename.slice(0, -4) : filename;
+      const hash = await sha256Hex(plainBytes);
+      notes.set(cleanName, { name: cleanName, content: text, lastHash: hash, dirty: false, ghSha });
+      selectNote(cleanName);
+    }
+
+    const dropzone = $("dropzone");
+    dropzone.onclick = () => $("fileInput").click();
+    dropzone.ondragover = (e) => { e.preventDefault(); dropzone.classList.add("drag"); };
+    dropzone.ondragleave = () => dropzone.classList.remove("drag");
+    dropzone.ondrop = async (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("drag");
+      await handleFiles(e.dataTransfer.files);
+    };
+    $("fileInput").onchange = async (e) => handleFiles(e.target.files);
+
+    async function handleFiles(fileList) {
+      try {
+        const total = fileList.length;
+        const loadedNames = [];
+        for (let i = 0; i < total; i++) {
+          const file = fileList[i];
+          setProgress(i, total);
+          setStatus(`正在解密 (${i + 1}/${total}): ${file.name}`);
+          const buf = await file.arrayBuffer();
+          await loadEncryptedFile(file.name, buf);
+          loadedNames.push(file.name);
+        }
+        setProgress(total, total);
+        setStatus(`解密完成 (${total}/${total}): ${loadedNames.join(", ")}`);
+      } catch (err) {
+        setProgress(0, 0);
+        alert(err.message);
+        setStatus("错误: " + err.message);
+      }
+    }
+
+    $("newNoteBtn").onclick = () => {
+      const name = prompt("输入新文档名称（例如 board.md 或 memo.md）:", "board.md");
+      if (!name) return;
+      const clean = name.trim();
+      if (!clean) return;
+      if (!notes.has(clean)) {
+        notes.set(clean, {
+          name: clean,
+          content: `# ${clean}\n\n- [ ] 待办事项 1\n`,
+          lastHash: "",
+          dirty: true,
+          ghSha: null
+        });
+      }
+      selectNote(clean);
+    };
+
+    $("dedupBtn").onclick = async () => {
+      if (!activeName || !notes.has(activeName)) return;
+      const note = notes.get(activeName);
+      const { text, removed } = dedupMarkdown(note.content);
+      note.content = text;
+      $("editor").value = text;
+      const h = await sha256Hex(new TextEncoder().encode(text));
+      note.dirty = h !== note.lastHash;
+      renderFileList();
+      renderBoard();
+      setStatus(`去重完成：移除了 ${removed} 条重复行`);
+    };
+
+    $("downloadEncBtn").onclick = async () => {
+      if (!activeName || !notes.has(activeName)) return;
+      try {
+        const pass = $("passphrase").value;
+        const note = notes.get(activeName);
+        const plainBytes = new TextEncoder().encode(note.content);
+        const blob = await encryptHUB1(plainBytes, pass);
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([blob], { type: "application/octet-stream" }));
+        a.download = `${note.name}.enc`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        note.lastHash = await sha256Hex(plainBytes);
+        note.dirty = false;
+        renderFileList();
+        setStatus(`已加密导出 ${note.name}.enc`);
+      } catch (err) {
+        alert(err.message);
+        setStatus("错误: " + err.message);
+      }
+    };
+
+    // ====== GitHub API Sync ======
+    function bytesToBase64(bytes) {
+      let bin = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+      }
+      return btoa(bin);
+    }
+
+    function base64ToBytes(b64) {
+      const bin = atob(b64.replace(/\s/g, ""));
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    $("ghLoadBtn").onclick = async () => {
+      const repo = $("ghRepo").value.trim();
+      const branch = $("ghBranch").value.trim() || "main";
+      const vaultPath = $("ghPath").value.trim().replace(/^\/+|\/+$/g, "");
+      const token = $("ghToken").value.trim();
+      const pass = $("passphrase").value;
+      if (!repo) return alert("请填写 owner/repo");
+      if (!pass) return alert("请先输入主口令");
+
+      try {
+        setStatus("正在从 GitHub 拉取密文列表...");
+        const headers = { Accept: "application/vnd.github+json" };
+        if (token) headers.Authorization = `Bearer ${token}`;
+
+        const url = `https://api.github.com/repos/${repo}/contents/${vaultPath}?ref=${encodeURIComponent(branch)}`;
+        const res = await fetch(url, { headers });
+        if (!res.ok) throw new Error(`GitHub API ${res.status}: ${await res.text()}`);
+        const items = await res.json();
+        const encFiles = items.filter((it) => it.type === "file" && it.name.endsWith(".enc"));
+
+        const total = encFiles.length;
+        const loadedNames = [];
+        for (let i = 0; i < total; i++) {
+          const item = encFiles[i];
+          setProgress(i, total);
+          setStatus(`正在拉取并解密 (${i + 1}/${total}): ${item.name}`);
+          const fileRes = await fetch(item.url, { headers });
+          if (!fileRes.ok) throw new Error(`读取 ${item.name} 失败`);
+          const fileJson = await fileRes.json();
+          const rawBytes = base64ToBytes(fileJson.content);
+          await loadEncryptedFile(item.name, rawBytes.buffer, fileJson.sha);
+          loadedNames.push(item.name);
+        }
+        setProgress(total, total);
+        setStatus(`已从 ${repo} 解密加载 ${total} 个文件: ${loadedNames.join(", ")}`);
+      } catch (err) {
+        alert(err.message);
+        setStatus("拉取失败: " + err.message);
+      }
+    };
+
+    $("ghPushBtn").onclick = async () => {
+      const repo = $("ghRepo").value.trim();
+      const branch = $("ghBranch").value.trim() || "main";
+      const vaultPath = $("ghPath").value.trim().replace(/^\/+|\/+$/g, "");
+      const token = $("ghToken").value.trim();
+      const pass = $("passphrase").value;
+      if (!repo || !token) return alert("推送需要填写 owner/repo 和 PAT Token");
+      if (!pass) return alert("请先输入主口令");
+
+      try {
+        const allNotes = Array.from(notes.values());
+        const total = allNotes.length;
+        const pushedNames = [];
+        const skippedNames = [];
+        for (let i = 0; i < total; i++) {
+          const note = allNotes[i];
+          setProgress(i, total);
+          const plainBytes = new TextEncoder().encode(note.content);
+          const currentHash = await sha256Hex(plainBytes);
+          if (currentHash === note.lastHash && note.ghSha) {
+            skippedNames.push(note.name);
+            continue;
+          }
+          setStatus(`正在加密并推送 (${i + 1}/${total}): ${note.name}.enc`);
+          const encBytes = await encryptHUB1(plainBytes, pass);
+          const remotePath = vaultPath ? `${vaultPath}/${note.name}.enc` : `${note.name}.enc`;
+          const url = `https://api.github.com/repos/${repo}/contents/${remotePath}`;
+          const body = {
+            message: `sync: update ${note.name}.enc`,
+            content: bytesToBase64(encBytes),
+            branch
+          };
+          if (note.ghSha) body.sha = note.ghSha;
+
+          const res = await fetch(url, {
+            method: "PUT",
+            headers: {
+              Accept: "application/vnd.github+json",
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify(body)
+          });
+          if (!res.ok) throw new Error(`推送 ${note.name}.enc 失败: ${await res.text()}`);
+          const resJson = await res.json();
+          note.ghSha = resJson.content.sha;
+          note.lastHash = currentHash;
+          note.dirty = false;
+          pushedNames.push(`${note.name}.enc`);
+        }
+        setProgress(total, total);
+        renderFileList();
+        setStatus(`推送完成: 已加密上传 [${pushedNames.join(", ") || "无"}], 未改动跳过 [${skippedNames.join(", ") || "无"}]`);
+      } catch (err) {
+        alert(err.message);
+        setStatus("推送失败: " + err.message);
+      }
+    };
+
+    renderBoard();
+  </script>
+</body>
+</html>
